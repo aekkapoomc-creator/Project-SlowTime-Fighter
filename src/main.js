@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { updateMeter, clampToArena, METER_MAX, ARENA_RADIUS } from './logic.js';
-import { makePlayer, equip } from './entities.js';
+import { updateMeter, clampToArena, inArc, waveEnemies, nearestPickup, WEAPONS, METER_MAX, ARENA_RADIUS } from './logic.js';
+import { makePlayer, equip, makeEnemy, makeArrow, makeDrop, flash } from './entities.js';
 
 const PLAYER_SPEED = 7, DASH_SPEED = 25, DASH_TIME = 0.15, DASH_COOLDOWN = 0.8, SLOW_SCALE = 0.25;
 
@@ -52,6 +52,7 @@ addEventListener('mousedown', () => {
 const player = makePlayer(scene);
 export const state = { stage: 'start', wave: 0, timeScale: 1, meter: METER_MAX, enemies: [], arrows: [], drops: [], boss: null };
 window.__state = state; // exposed for automated browser checks
+window.__jump = (i) => { clearWorld(); state.stage = 'waves'; ui.msg.textContent = ''; if (i < 3) { state.wave = i; spawnWave(i); } else startBoss(); };
 
 const ui = {
   tint: document.getElementById('tint'),
@@ -79,12 +80,14 @@ export function resetGame() {
   state.meter = METER_MAX;
   state.timeScale = 1;
   state.wave = 0;
+  waveTimer = 0;
   startGame();
 }
 
 function startGame() {
   state.stage = 'waves';
   ui.msg.textContent = '';
+  spawnWave(0);
 }
 
 // --- loop ---
@@ -145,7 +148,155 @@ function frame() {
   requestAnimationFrame(frame);
 }
 
-// Enemies, arrows, pickups and boss are added in later tasks.
-function world(dt, wdt) {}
+const ENEMY_SPEED = 3, ENEMY_WINDUP = 0.4, BOW_WINDUP = 0.5, BOW_MIN = 8, BOW_MAX = 12, BODY_RADIUS = 0.6;
+let waveTimer = 0;
+
+function spawnWave(i) {
+  const kinds = waveEnemies(i);
+  kinds.forEach((w, k) => {
+    const a = (k / kinds.length) * Math.PI * 2 + Math.random() * 0.3;
+    state.enemies.push(makeEnemy(scene, w, Math.sin(a) * (ARENA_RADIUS - 1), Math.cos(a) * (ARENA_RADIUS - 1)));
+  });
+  ui.info.textContent = `WAVE ${i + 1} / 3`;
+}
+
+function killPlayer() {
+  if (player.dashTime > 0) return; // dash = brief dodge
+  state.stage = 'dead';
+  state.timeScale = 1;
+  ui.msg.textContent = 'YOU DIED\nPress R to restart';
+}
+
+function killEnemy(e) {
+  e.alive = false;
+  scene.remove(e.mesh);
+  state.drops.push(makeDrop(scene, e.weapon, e.mesh.position.x, e.mesh.position.z));
+}
+
+function playerAttack(dt) {
+  player.cooldown -= dt;
+  player.swing = Math.max(0, player.swing - dt);
+  // swing animation: sweep the hand across the arc
+  player.mesh.userData.hand.rotation.y = player.swing > 0 ? (player.swing / 0.15 - 0.5) * 1.6 : 0;
+  if (!clicked || player.cooldown > 0) return;
+  const w = WEAPONS[player.weapon];
+  player.cooldown = w.cooldown;
+  player.swing = 0.15;
+  const p = player.mesh.position;
+  if (player.weapon === 'bow') {
+    state.arrows.push(makeArrow(scene, p.x, p.z, player.facing, true));
+    return;
+  }
+  for (const e of state.enemies) {
+    const q = e.mesh.position;
+    if (inArc(p.x, p.z, player.facing, q.x, q.z, w.reach + BODY_RADIUS, w.arc)) killEnemy(e);
+  }
+  if (state.boss) hitBoss(inArc(p.x, p.z, player.facing, state.boss.mesh.position.x, state.boss.mesh.position.z, w.reach + 1.2, w.arc));
+}
+
+function updateEnemies(wdt) {
+  const p = player.mesh.position;
+  for (const e of state.enemies) {
+    if (!e.alive) continue;
+    const q = e.mesh.position;
+    const dx = p.x - q.x, dz = p.z - q.z, dist = Math.hypot(dx, dz);
+    e.cooldown -= wdt;
+    if (e.windup > 0) {
+      e.windup -= wdt;
+      if (e.windup <= 0) {
+        flash(e, false);
+        if (e.weapon === 'bow') state.arrows.push(makeArrow(scene, q.x, q.z, e.facing, false));
+        else if (inArc(q.x, q.z, e.facing, p.x, p.z, WEAPONS[e.weapon].reach + BODY_RADIUS, WEAPONS[e.weapon].arc)) killPlayer();
+        e.cooldown = WEAPONS[e.weapon].cooldown + 0.8;
+      }
+      continue; // committed to the attack: no turning, no moving
+    }
+    e.facing = Math.atan2(dx, dz);
+    e.mesh.rotation.y = e.facing;
+    const reach = WEAPONS[e.weapon].reach;
+    let dir = 1; // 1 = toward player, -1 = away
+    if (e.weapon === 'bow') dir = dist > BOW_MAX ? 1 : dist < BOW_MIN ? -1 : 0;
+    else if (dist <= reach) dir = 0;
+    if (dir && dist > 0) {
+      q.x += (dx / dist) * ENEMY_SPEED * dir * wdt;
+      q.z += (dz / dist) * ENEMY_SPEED * dir * wdt;
+    }
+    const inRange = e.weapon === 'bow' ? dist <= BOW_MAX + 2 : dist <= reach + BODY_RADIUS;
+    if (inRange && e.cooldown <= 0) {
+      e.windup = e.weapon === 'bow' ? BOW_WINDUP : ENEMY_WINDUP;
+      flash(e, true);
+    }
+  }
+  // keep enemies from stacking on each other
+  for (const a of state.enemies) for (const b of state.enemies) {
+    if (a === b) continue;
+    const pa = a.mesh.position, pb = b.mesh.position;
+    const dx = pa.x - pb.x, dz = pa.z - pb.z, d = Math.hypot(dx, dz);
+    if (d > 0 && d < 1.2) { pa.x += (dx / d) * (1.2 - d) * 0.5; pa.z += (dz / d) * (1.2 - d) * 0.5; }
+  }
+  for (const e of state.enemies) {
+    const c = clampToArena(e.mesh.position.x, e.mesh.position.z);
+    e.mesh.position.x = c.x; e.mesh.position.z = c.z;
+  }
+  state.enemies = state.enemies.filter((e) => e.alive);
+}
+
+function updateArrows(dt, wdt) {
+  const p = player.mesh.position;
+  for (const a of state.arrows) {
+    const step = WEAPONS.bow.arrowSpeed * (a.fromPlayer ? dt : wdt); // player arrows ignore slow-mo
+    a.mesh.position.x += a.vx * step;
+    a.mesh.position.z += a.vz * step;
+    const m = a.mesh.position;
+    if (a.fromPlayer) {
+      for (const e of state.enemies) {
+        if (e.alive && Math.hypot(e.mesh.position.x - m.x, e.mesh.position.z - m.z) < BODY_RADIUS) { killEnemy(e); a.dead = true; break; }
+      }
+      if (!a.dead && state.boss && Math.hypot(state.boss.mesh.position.x - m.x, state.boss.mesh.position.z - m.z) < 1.2) { hitBoss(true); a.dead = true; }
+    } else if (Math.hypot(p.x - m.x, p.z - m.z) < 0.5) {
+      killPlayer();
+      if (state.stage === 'dead') a.dead = true;
+    }
+    if (Math.hypot(m.x, m.z) > ARENA_RADIUS + 5) a.dead = true;
+    if (a.dead) scene.remove(a.mesh);
+  }
+  state.arrows = state.arrows.filter((a) => !a.dead);
+  state.enemies = state.enemies.filter((e) => e.alive);
+}
+
+function updatePickup() {
+  if (!pickupPressed) return;
+  const p = player.mesh.position;
+  const d = nearestPickup(p.x, p.z, state.drops, 1.5);
+  if (!d) return;
+  const old = player.weapon;
+  equip(player, d.weapon);
+  scene.remove(d.mesh);
+  state.drops.splice(state.drops.indexOf(d), 1);
+  state.drops.push(makeDrop(scene, old, p.x, p.z));
+}
+
+function updateWaves(wdt) {
+  if (state.stage !== 'waves' || state.enemies.length) return;
+  waveTimer += wdt;
+  if (waveTimer < 2) return;
+  waveTimer = 0;
+  if (state.wave < 2) spawnWave(++state.wave);
+  else startBoss();
+}
+
+// Boss is added in Task 4.
+function hitBoss(hit) {}
+function startBoss() { state.stage = 'boss'; ui.info.textContent = 'BOSS'; }
+function updateBoss(wdt) {}
+
+function world(dt, wdt) {
+  playerAttack(dt);
+  updateEnemies(wdt);
+  updateArrows(dt, wdt);
+  updateBoss(wdt);
+  updatePickup();
+  updateWaves(wdt);
+}
 
 frame();

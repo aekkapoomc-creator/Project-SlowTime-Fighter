@@ -13,6 +13,7 @@ function makeBody(color, scale = 1) {
   hand.position.set(0.35, 1.0, 0.4);
   g.add(torso, head, hand);
   g.userData.hand = hand;
+  g.userData.torso = torso;
   g.scale.setScalar(scale);
   return g;
 }
@@ -53,4 +54,32 @@ export function makePlayer(scene) {
 export function equip(actor, name) {
   actor.weapon = name;
   setWeapon(actor.mesh, name);
+}
+
+export function makeEnemy(scene, weaponName, x, z) {
+  const mesh = makeBody(0xd8443a);
+  mesh.position.set(x, 0, z);
+  scene.add(mesh);
+  setWeapon(mesh, weaponName);
+  return { mesh, weapon: weaponName, facing: 0, cooldown: 1 + Math.random(), windup: 0, alive: true };
+}
+
+export function makeArrow(scene, x, z, facing, fromPlayer) {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.8), mat(fromPlayer ? 0x9fd0ff : 0xffd04a));
+  mesh.position.set(x, 1, z);
+  mesh.rotation.y = facing;
+  scene.add(mesh);
+  return { mesh, vx: Math.sin(facing), vz: Math.cos(facing), fromPlayer };
+}
+
+export function makeDrop(scene, weaponName, x, z) {
+  const mesh = makeWeaponMesh(weaponName);
+  mesh.position.set(x, 0.1, z);
+  mesh.rotation.y = Math.random() * Math.PI * 2;
+  scene.add(mesh);
+  return { mesh, weapon: weaponName, x, z };
+}
+
+export function flash(actor, on) {
+  actor.mesh.userData.torso.material.emissive.setHex(on ? 0xff2200 : 0x000000);
 }
