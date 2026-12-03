@@ -38,10 +38,11 @@ let clicked = false, pickupPressed = false;
 addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (e.code === 'Space') e.preventDefault();
-  if (e.code === 'KeyE') pickupPressed = true;
+  if (e.code === 'KeyE' && !e.repeat) pickupPressed = true; // holding E must not swap back and forth
   if (e.code === 'KeyR' && (state.stage === 'dead' || state.stage === 'won')) resetGame();
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
+addEventListener('blur', () => keys.clear()); // keys held while tabbing away never get a keyup
 addEventListener('mousemove', (e) => mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1));
 addEventListener('mousedown', () => {
   if (state.stage === 'start') startGame();
@@ -161,7 +162,7 @@ function spawnWave(i) {
 }
 
 function killPlayer() {
-  if (player.dashTime > 0) return; // dash = brief dodge
+  if (player.dashTime > 0 || (state.stage !== 'waves' && state.stage !== 'boss')) return; // dash = brief dodge; a win can't become a death
   state.stage = 'dead';
   state.timeScale = 1;
   ui.msg.textContent = 'YOU DIED\nPress R to restart';
