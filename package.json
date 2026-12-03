@@ -1,0 +1,29 @@
+{
+  "name": "project-slowtime-fighter",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "node --test"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/aekkapoomc-creator/project-slowtime-fighter.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/aekkapoomc-creator/project-slowtime-fighter/issues"
+  },
+  "homepage": "https://github.com/aekkapoomc-creator/project-slowtime-fighter#readme",
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.1"
+  },
+  "type": "module",
+  "private": true
+}
