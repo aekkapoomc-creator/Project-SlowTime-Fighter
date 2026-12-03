@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { updateMeter, clampToArena, inArc, waveEnemies, nearestPickup, WEAPONS, METER_MAX, ARENA_RADIUS } from './logic.js';
-import { makePlayer, equip, makeEnemy, makeArrow, makeDrop, flash } from './entities.js';
+import { makePlayer, equip, makeEnemy, makeArrow, makeDrop, flash, makeBoss } from './entities.js';
 
 const PLAYER_SPEED = 7, DASH_SPEED = 25, DASH_TIME = 0.15, DASH_COOLDOWN = 0.8, SLOW_SCALE = 0.25;
 
@@ -285,10 +285,59 @@ function updateWaves(wdt) {
   else startBoss();
 }
 
-// Boss is added in Task 4.
-function hitBoss(hit) {}
-function startBoss() { state.stage = 'boss'; ui.info.textContent = 'BOSS'; }
-function updateBoss(wdt) {}
+const BOSS_SPEED = 4, BOSS_WINDUP = 0.6, BOSS_LUNGE_SPEED = 22, BOSS_LUNGE_TIME = 0.35, BOSS_RECOVER = 1.0, BOSS_RADIUS = 1.5;
+
+function startBoss() {
+  state.stage = 'boss';
+  state.boss = makeBoss(scene);
+  showBossHp();
+}
+
+function showBossHp() {
+  ui.info.textContent = `BOSS ${'■'.repeat(state.boss.hp)}${'□'.repeat(5 - state.boss.hp)}`;
+}
+
+// Player hits only count during recovery, once per recovery.
+function hitBoss(hit) {
+  const b = state.boss;
+  if (!hit || !b || b.phase !== 'recover' || b.hitThisRecover) return;
+  b.hitThisRecover = true;
+  b.hp -= 1;
+  showBossHp();
+  if (b.hp <= 0) {
+    scene.remove(b.mesh);
+    state.boss = null;
+    state.stage = 'won';
+    state.timeScale = 1;
+    ui.msg.textContent = 'YOU WIN\nPress R to play again';
+  }
+}
+
+function updateBoss(wdt) {
+  const b = state.boss;
+  if (!b) return;
+  const p = player.mesh.position, q = b.mesh.position;
+  const dx = p.x - q.x, dz = p.z - q.z, dist = Math.hypot(dx, dz);
+  b.t += wdt;
+  if (b.phase === 'chase') {
+    b.facing = Math.atan2(dx, dz);
+    if (dist > 0) { q.x += (dx / dist) * BOSS_SPEED * wdt; q.z += (dz / dist) * BOSS_SPEED * wdt; }
+    if (dist < 6) { b.phase = 'windup'; b.t = 0; flash(b, true); }
+  } else if (b.phase === 'windup') {
+    b.facing = Math.atan2(dx, dz); // tracks you until the lunge starts
+    if (b.t >= BOSS_WINDUP) { b.phase = 'lunge'; b.t = 0; flash(b, false); }
+  } else if (b.phase === 'lunge') {
+    q.x += Math.sin(b.facing) * BOSS_LUNGE_SPEED * wdt;
+    q.z += Math.cos(b.facing) * BOSS_LUNGE_SPEED * wdt;
+    if (dist < BOSS_RADIUS) killPlayer();
+    if (b.t >= BOSS_LUNGE_TIME) { b.phase = 'recover'; b.t = 0; b.hitThisRecover = false; }
+  } else if (b.t >= BOSS_RECOVER) {
+    b.phase = 'chase'; b.t = 0;
+  }
+  b.mesh.rotation.y = b.facing;
+  const c = clampToArena(q.x, q.z);
+  q.x = c.x; q.z = c.z;
+}
 
 function world(dt, wdt) {
   playerAttack(dt);

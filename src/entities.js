@@ -83,3 +83,11 @@ export function makeDrop(scene, weaponName, x, z) {
 export function flash(actor, on) {
   actor.mesh.userData.torso.material.emissive.setHex(on ? 0xff2200 : 0x000000);
 }
+
+export function makeBoss(scene) {
+  const mesh = makeBody(0x7a1414, 2);
+  mesh.position.set(0, 0, -14);
+  scene.add(mesh);
+  setWeapon(mesh, 'spear');
+  return { mesh, hp: 5, phase: 'chase', t: 0, facing: 0, hitThisRecover: false };
+}
