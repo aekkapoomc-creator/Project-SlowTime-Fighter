@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SlowTime Fighter</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #1b1d24; font-family: system-ui, sans-serif; color: #fff; }
+    canvas { display: block; }
+    #tint { position: fixed; inset: 0; background: #3a7bff; opacity: 0; pointer-events: none; transition: opacity 0.15s; }
+    #hud { position: fixed; top: 16px; left: 16px; right: 16px; display: flex; justify-content: space-between; align-items: center; pointer-events: none; font-weight: 600; text-shadow: 0 1px 2px #000; }
+    #meter { width: 200px; height: 12px; border: 2px solid #fff; border-radius: 6px; overflow: hidden; }
+    #meterFill { height: 100%; width: 100%; background: #7fb2ff; }
+    #msg { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; font-size: 32px; font-weight: 700; text-shadow: 0 2px 4px #000; pointer-events: none; white-space: pre-line; }
+  </style>
+</head>
+<body>
+  <div id="tint"></div>
+  <div id="hud">
+    <div><div style="font-size:12px;margin-bottom:4px">SLOW TIME (Space)</div><div id="meter"><div id="meterFill"></div></div></div>
+    <div id="info"></div>
+  </div>
+  <div id="msg"></div>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
